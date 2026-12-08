@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VMX JavaScript — 內部建置保護引擎</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">VMX <span>JavaScript</span></a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <span class="kicker">僅供內部建置與 Vercel Middleware 使用</span>
+      <h1>VMX JavaScript</h1>
+      <p>本專案為內部建置期與 Edge Middleware 保護引擎，不對外公開線上混淆介面或任何混淆 API。</p>
+    </section>
+
+    <section class="notes">
+      <h2>使用方式</h2>
+      <ul>
+        <li>建置期全站混淆：在目標 Vercel 專案執行 <code>npx vmx-js init</code> 或 <code>npx vmx-js protect</code>。</li>
+        <li>動態回應攔截：在目標 Vercel 專案使用 <code>npx vmx-js init --middleware</code> 自動攔截所有傳出的 JS 與 HTML 回應。</li>
+        <li>混淆引擎原始碼與編譯邏輯不公開於網頁前端，亦不對外部提供公開 API。</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="wrap footer-inner">
+    <span>MIT License</span>
+    <span>Internal Build &amp; Edge Protection</span>
+  </footer>
+</body>
+</html>
