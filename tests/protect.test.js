@@ -13,7 +13,8 @@ import {
   detectOutputDir,
   initProject
 } from '../src/protect.js'
-import { createVercelMiddleware } from '../src/vercel-middleware.js'
+import { createVercelMiddleware, createExpressMiddleware } from '../src/vercel-middleware.js'
+import http from 'node:http'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 
@@ -146,12 +147,11 @@ test('initProject, detectOutputDir, and CLI vmx-js protect an existing Vercel pr
   }
 })
 
-test('internal-only protection: public/obfuscator.js and external /api/obfuscate are not exposed', () => {
-  assert.equal(fs.existsSync(path.join(ROOT, 'public', 'obfuscator.js')), false, 'obfuscator.js must not be exposed in public/')
-  assert.equal(fs.existsSync(path.join(ROOT, 'api', 'obfuscate.js')), false, 'api/obfuscate.js must not be exposed externally')
-  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
-  assert.ok(!html.includes('obfuscator.js'), 'index.html must not load obfuscator.js')
-  assert.ok(!html.includes('fetch('), 'index.html must not call obfuscate API')
+test('plugin-only package: does not ship standalone Vercel web app files or /api/obfuscate', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'vercel.json')), false, 'vercel.json must not exist in plugin package')
+  assert.equal(fs.existsSync(path.join(ROOT, 'server.js')), false, 'server.js must not exist in plugin package')
+  assert.equal(fs.existsSync(path.join(ROOT, 'public')), false, 'public/ must not exist in plugin package')
+  assert.equal(fs.existsSync(path.join(ROOT, 'api')), false, 'api/ must not exist in plugin package')
 })
 
 test('createVercelMiddleware automatically intercepts and obfuscates outgoing .js and .html responses', async () => {
@@ -194,4 +194,75 @@ test('createVercelMiddleware automatically intercepts and obfuscates outgoing .j
   // 3. Bypass header prevents infinite recursion
   const bypass = await mw(new Request('https://example.vercel.app/app.js', { headers: { 'x-vmx-bypass': '1' } }))
   assert.equal(bypass, undefined)
+})
+
+test('createExpressMiddleware protects included pages/JS, skips excluded routes, and updates CSP', async (t) => {
+  const mw = createExpressMiddleware({
+    preset: 'hardened',
+    include: ['/protected.html', '/assets/*.js'],
+    exclude: ['/assets/skip.js'],
+    alwaysSetCsp: true
+  })
+
+  const server = http.createServer((req, res) => {
+    mw(req, res, () => {
+      if (req.url === '/protected.html') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end('<html><body><button onclick="go()">Go</button><script>function go(){ globalThis.goAns = 21 * 2 }</script></body></html>')
+        return
+      }
+      if (req.url === '/public.html') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end('<html><body><script>globalThis.pub = 1 + 1</script></body></html>')
+        return
+      }
+      if (req.url === '/assets/app.js') {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' })
+        res.end('globalThis.jsAns = 6 * 7;')
+        return
+      }
+      if (req.url === '/assets/skip.js') {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' })
+        res.end('globalThis.skipAns = 99;')
+        return
+      }
+      res.writeHead(404).end('not found')
+    })
+  })
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const baseUrl = `http://127.0.0.1:${server.address().port}`
+
+  // 1. /protected.html is obfuscated and CSP is computed
+  const htmlRes = await fetch(`${baseUrl}/protected.html`)
+  assert.equal(htmlRes.headers.get('x-vmx-protected'), '1')
+  const csp = htmlRes.headers.get('content-security-policy')
+  assert.ok(csp && csp.includes("'sha256-"))
+  const htmlText = await htmlRes.text()
+  assert.ok(!htmlText.includes('21 * 2'))
+  const m = htmlText.match(/<script>([\s\S]*?)<\/script>/i)
+  const ctx = vm.createContext({ window: {} })
+  ctx.window = ctx
+  new vm.Script(m[1]).runInContext(ctx)
+  ctx.window.go()
+  assert.equal(ctx.goAns, 42)
+
+  // 2. /public.html is not in include -> untouched
+  const pubRes = await fetch(`${baseUrl}/public.html`)
+  assert.equal(pubRes.headers.get('x-vmx-protected'), null)
+  assert.ok((await pubRes.text()).includes('1 + 1'))
+
+  // 3. /assets/app.js is protected
+  const jsRes = await fetch(`${baseUrl}/assets/app.js`)
+  assert.equal(jsRes.headers.get('x-vmx-protected'), '1')
+  const jsText = await jsRes.text()
+  assert.ok(!jsText.includes('6 * 7'))
+  new vm.Script(jsText).runInContext(ctx)
+  assert.equal(ctx.jsAns, 42)
+
+  // 4. /assets/skip.js is excluded -> untouched
+  const skipRes = await fetch(`${baseUrl}/assets/skip.js`)
+  assert.equal(skipRes.headers.get('x-vmx-protected'), null)
+  assert.equal(await skipRes.text(), 'globalThis.skipAns = 99;')
 })

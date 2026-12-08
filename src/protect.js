@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import os from 'node:os'
-import { transformSync } from 'esbuild'
 import { obfuscate, ObfuscationError } from './index.js'
+import { desugarSyntax, protectProgram } from './lower.js'
 
 const DEFAULT_EXCLUDES = [
   '**/*.min.js',
@@ -76,14 +76,15 @@ export function protectJs(source, options = {}) {
     if (!(err instanceof ObfuscationError)) throw err
     if (options.lowerSyntax !== false && err.code === 'UNSUPPORTED_SYNTAX') {
       try {
-        const lowered = transformSync(source, {
-          target: 'es2015',
-          legalComments: 'none'
-        }).code
-        const res = obfuscate(lowered, vmxOpts)
-        return { ok: true, code: res.code, skipped: false, lowered: true, stats: res.stats }
+        const desugared = desugarSyntax(source)
+        const res = obfuscate(desugared, vmxOpts)
+        return { ok: true, code: res.code, skipped: false, lowered: true, mode: 'full', stats: res.stats }
       } catch (err2) {
         if (options.strict) throw err2
+        const partial = protectProgram(source, vmxOpts)
+        if (partial.ok && partial.mode === 'partial') {
+          return { ok: true, code: partial.code, skipped: false, lowered: true, mode: 'partial', stats: partial.stats }
+        }
         return {
           ok: false,
           code: source,

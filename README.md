@@ -15,22 +15,53 @@ MIT License。這個專案是獨立實作，沒有使用任何閉源產品或其
 - **自動套用到 Vercel 專案**：提供 `vmx-js` CLI（建置期自動混淆全站 `.js` 與 `.html` inline `<script>`）與 `vmx-javascript/middleware`（Vercel Edge Middleware 即時攔截所有傳出 JS／HTML 回應）。
 - **後端專用保護**：混淆引擎與原始碼僅在建置端或後端執行，不公開於瀏覽器前端。
 
-## 快速開始
+## 快速開始（作為 Vercel / Express 插件安裝）
+
+在您的專案中 `npm install vmx-javascript`，即可在 `src/` 中直接掛載中介軟體讓網頁自動擁有 JS 混淆，或使用 CLI 在建置期處理：
+
+### 1. 在 `src/` 中直接引用（Express / Node / Vercel Serverless）
+
+```ts
+import express from 'express'
+import { vmxMiddleware } from 'vmx-javascript/express'
+
+const app = express()
+
+app.use(vmxMiddleware({
+  preset: 'hardened',
+  // 只針對特定網頁與 JS 資產啟用混淆（支援字串、glob 與 RegExp）
+  include: ['/app', '/workspace/*', '/assets/*.js'],
+  // 排除不需要混淆的頁面或第三方資源
+  exclude: ['/home.html', '/api/*', '/assets/*.min.js'],
+  // 自動為 HTML 中的 onclick 等事件處理器匯出全域函式，並重算 CSP hash
+  exportInlineHandlers: true,
+  updateCsp: true
+}))
+```
+
+### 2. Vercel CLI 建置期整合
+
+```bash
+npm install vmx-javascript
+npx vmx-js init
+```
+
+在本儲存庫開發測試：
 
 ```bash
 npm install
-npm test        # 165 個測試（差分、邊界、安全防禦、Vercel 保護流程）
-npm run build   # 驗證 public/ 未暴露混淆引擎
-npm run dev     # http://127.0.0.1:3000
+npm test        # 173 個測試（差分、語法降級、邊界、安全防禦、Vercel / Express 插件流程）
 npm run bench   # 編譯時間與體積
 ```
 
 ### 程式化使用
 
 ```js
-import { obfuscate } from './src/index.js'
+import { obfuscate } from 'vmx-javascript'
+import { protectProgram } from 'vmx-javascript/lower'
 
-const { code, stats } = obfuscate('console.log(1 + 1)', {
+// 完整支援現代語法降級與局部保護
+const { ok, code, mode, stats } = protectProgram('const fn = (a, b = 1) => a + b;', {
   preset: 'hardened'
 })
 ```

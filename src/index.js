@@ -1,3 +1,4 @@
+import { transformSync } from 'esbuild'
 import { parse } from './parser.js'
 import { Compiler } from './compiler.js'
 import { buildCapsules } from './capsule.js'
@@ -46,7 +47,15 @@ export function obfuscate(source, options = {}) {
   const mapping = cfg.permuteOpcodes !== false ? generateOpcodeMap() : null
   const operandMask = mapping ? mapping.operandMask : 0
   const key = randomKey()
-  const rtSrc = buildPolymorphicRuntime(runtime, poly)
+  const rawRtSrc = buildPolymorphicRuntime(runtime, poly)
+  const rtSrc = transformSync(`export default ${rawRtSrc}`, {
+    minify: true,
+    legalComments: 'none',
+    target: 'es2020'
+  }).code
+    .replace(/^export default\s*/, '')
+    .replace(/[\r\n]+/g, '')
+    .replace(/;\s*$/, '')
   const rtCompact = rtSrc.replace(/\s+/g, '')
   const { entries: domEntries, domSig } = encodeDomains(cfg.bindDomains, poly)
   const seedSig = computeSeedSig(cfg.seed, poly)
@@ -63,9 +72,14 @@ export function obfuscate(source, options = {}) {
   }
 
   const data = encodeProgram(protos, consts, key, mapping ? mapping.toOrig : null, operandMask, cfg.runtimeGuard === true, envKey, poly, domEntries, cfg.cleanIframeSnapshot === true)
+  const seedArg = cfg.seedGlobal ? `globalThis[${JSON.stringify(cfg.seedGlobal)}]` : 'undefined'
   const code = cfg.exportRuntime
     ? `(${rtSrc})`
-    : `(${rtSrc})(${JSON.stringify(data)}${cfg.seedGlobal ? `, globalThis[${JSON.stringify(cfg.seedGlobal)}]` : ''});`
+    : cfg.bridgeFactory
+      ? `((__b)=>(${rtSrc})(${JSON.stringify(data)},${seedArg},__b,${JSON.stringify(cfg.exportName || '')}))`
+      : (cfg.bridgeExpr !== undefined || cfg.exportName)
+        ? `(${rtSrc})(${JSON.stringify(data)},${seedArg},${cfg.bridgeExpr || 'null'},${JSON.stringify(cfg.exportName || '')})`
+        : `(${rtSrc})(${JSON.stringify(data)}${cfg.seedGlobal ? `,globalThis[${JSON.stringify(cfg.seedGlobal)}]` : ''});`
   const finished = clock ? clock.now() : Date.now()
 
   return {
@@ -84,3 +98,12 @@ export function obfuscate(source, options = {}) {
 
 export { parse } from './parser.js'
 export { ObfuscationError } from './parser.js'
+export { protectProgram, desugarSyntax } from './lower.js'
+export {
+  vmxMiddleware,
+  createExpressMiddleware,
+  createVercelMiddleware,
+  protectHtmlInline,
+  updateHtmlCsp,
+  escapeScriptClose
+} from './vercel-middleware.js'

@@ -114,8 +114,8 @@ test('tampering runtime switch causes avalanche failure even if check branch is 
   const src = 'var msg = "secret"; result = msg'
   const out = obfuscate(src)
   const tampered = out.code
-    .replace('if ((check >>> 0) !== H) return undefined', 'if (false) return undefined')
-    .replace('switch (op) {', 'switch (op) { default: { }')
+    .replace(/if\([A-Za-z_$][\w$]*>>>0!==[A-Za-z_$][\w$]*\)return/, 'if(!1)return')
+    .replace(/switch\([A-Za-z_$][\w$]*\?/, 'switch(!1?')
   assert.notEqual(tampered, out.code)
   const ctx = vm.createContext({ result: 'initial' })
   try {

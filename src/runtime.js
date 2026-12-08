@@ -1,15 +1,17 @@
-export function runtime(data, seed) {
+export function runtime(data, seed, _bridge, _exportName) {
   'use strict'
+  const _MISS = {}
   // Host Primitive Pinning: lock native primitives before any user code or prototype tampering
   let _host = globalThis
+  const _fc0 = _host.String.fromCharCode
   let _ifr = null
   if (data.f && typeof document === 'object' && document && document.createElement) {
     try {
       const parentNode = document.body || document.documentElement
       if (parentNode && parentNode.appendChild) {
-        _ifr = document.createElement('iframe')
+        _ifr = document.createElement(_fc0(105, 102, 114, 97, 109, 101))
         _ifr.style.display = 'none'
-        _ifr.src = 'about:blank'
+        _ifr.src = _fc0(97, 98, 111, 117, 116, 58, 98, 108, 97, 110, 107)
         parentNode.appendChild(_ifr)
         if (_ifr.contentWindow && _ifr.contentWindow.Map) _host = _ifr.contentWindow
       }
@@ -56,7 +58,7 @@ export function runtime(data, seed) {
       const cand = candidates[cIdx]
       let th = 0x811c9dc5
       let hh = 0x811c9dc5
-      const tStr = cand + '|vmx'
+      const tStr = cand + _fromCharCode(124, 118, 109, 120)
       for (let j = 0; j < tStr.length; j++) {
         const c = tStr.charCodeAt(j)
         th = _imul(th ^ (c & 0xff), 0x01000193) >>> 0
@@ -101,17 +103,18 @@ export function runtime(data, seed) {
   const mixStr = function(s) {
     for (let j = 0; j < s.length; j++) mix(s.charCodeAt(j))
   }
-  const d1 = _getDesc(_Map.prototype, 'get')
-  const d2 = _getDesc(_host.Reflect, 'construct')
-  const d3 = _getDesc(_DV.prototype, 'getFloat64')
+  const d1 = _getDesc(_Map.prototype, _fromCharCode(103, 101, 116))
+  const d2 = _getDesc(_host.Reflect, _fromCharCode(99, 111, 110, 115, 116, 114, 117, 99, 116))
+  const d3 = _getDesc(_DV.prototype, _fromCharCode(103, 101, 116, 70, 108, 111, 97, 116, 54, 52))
   const descOk = d1 && !d1.get && !d1.set && d2 && !d2.get && !d2.set && d3 && !d3.get && !d3.set
-  const nativeSig = (_idxOf.call(_fnToString.call(_fnToString), '[native code]') >= 0 ? 1 : 0)
-    | (_idxOf.call(_fnToString.call(_Map.prototype.get), '[native code]') >= 0 ? 2 : 0)
-    | (_idxOf.call(_fnToString.call(_Map.prototype.set), '[native code]') >= 0 ? 4 : 0)
-    | (_idxOf.call(_fnToString.call(_construct), '[native code]') >= 0 ? 8 : 0)
-    | (_idxOf.call(_fnToString.call(_imul), '[native code]') >= 0 ? 16 : 0)
-    | (_idxOf.call(_fnToString.call(_Map), '[native code]') >= 0 ? 32 : 0)
-    | (_idxOf.call(_fnToString.call(_idxOf), '[native code]') >= 0 ? 64 : 0)
+  const _nc = _fromCharCode(91, 110, 97, 116, 105, 118, 101, 32, 99, 111, 100, 101, 93)
+  const nativeSig = (_idxOf.call(_fnToString.call(_fnToString), _nc) >= 0 ? 1 : 0)
+    | (_idxOf.call(_fnToString.call(_Map.prototype.get), _nc) >= 0 ? 2 : 0)
+    | (_idxOf.call(_fnToString.call(_Map.prototype.set), _nc) >= 0 ? 4 : 0)
+    | (_idxOf.call(_fnToString.call(_construct), _nc) >= 0 ? 8 : 0)
+    | (_idxOf.call(_fnToString.call(_imul), _nc) >= 0 ? 16 : 0)
+    | (_idxOf.call(_fnToString.call(_Map), _nc) >= 0 ? 32 : 0)
+    | (_idxOf.call(_fnToString.call(_idxOf), _nc) >= 0 ? 64 : 0)
     | (descOk ? 128 : 0)
   mix(X)
   mix(nativeSig)
@@ -261,6 +264,10 @@ export function runtime(data, seed) {
       if (binding.d) throw new ReferenceError()
       return binding.g ? globalThis[name] : binding.x
     }
+    if (_bridge && typeof name !== 'number') {
+      const bv = _bridge(name, undefined, 0, _MISS)
+      if (bv !== _MISS) return bv
+    }
     if (typeof name !== 'number' && name in globalThis) return globalThis[name]
     throw new ReferenceError()
   }
@@ -274,6 +281,10 @@ export function runtime(data, seed) {
       if (binding.g) globalThis[name] = value
       else binding.x = value
       return value
+    }
+    if (_bridge && typeof name !== 'number') {
+      const bv = _bridge(name, value, 1, _MISS)
+      if (bv !== _MISS) return bv
     }
     if (typeof name !== 'number' && !isStrict(env)) {
       globalThis[name] = value
@@ -313,6 +324,10 @@ export function runtime(data, seed) {
       if (binding.d) throw new ReferenceError()
       return typeof (binding.g ? globalThis[name] : binding.x)
     }
+    if (_bridge && typeof name !== 'number') {
+      const bv = _bridge(name, undefined, 0, _MISS)
+      if (bv !== _MISS) return typeof bv
+    }
     return typeof name !== 'number' && name in globalThis ? typeof globalThis[name] : 'undefined'
   }
 
@@ -323,7 +338,7 @@ export function runtime(data, seed) {
     const capturedArgs = env.a
     let fn
     if (arrow) {
-      fn = (...args) => run(proto, env, capturedThis, capturedArgs, fn, false, index)
+      fn = (...args) => run(proto, env, capturedThis, args, fn, false, index)
     } else {
       fn = function (...args) {
         return run(proto, env, this, args, fn, false, index)
@@ -376,7 +391,7 @@ export function runtime(data, seed) {
     throw new Error()
   }
 
-  function run(proto, parent, thisValue, args, self, isGlobal, fIdx) {
+  function run(proto, parent, thisValue, args, self, isGlobal, fIdx, onEnv) {
     if (!proto.s && thisValue === undefined) thisValue = globalThis
     let env = {
       p: parent,
@@ -388,6 +403,7 @@ export function runtime(data, seed) {
       a: args,
       h: 0
     }
+    if (onEnv) onEnv(env)
     const handlers = []
     const slots = []
     const sFlags = []
@@ -402,7 +418,7 @@ export function runtime(data, seed) {
         env.v.set(dec(pRef), { k: 0, x: args[i] })
       }
     }
-    env.v.set('arguments', { k: 0, x: args })
+    if (!proto.a) env.v.set('arguments', { k: 0, x: args })
     if (proto.m >= 0) env.v.set(dec(proto.m), { k: 0, x: self })
     else if (proto.m <= -2) {
       const sIdx = -proto.m - 2
@@ -817,5 +833,10 @@ export function runtime(data, seed) {
 
   const main = P[0]
   if (!main) return
+  if (_exportName) {
+    let _rootEnv = null
+    run(main, null, globalThis, [], null, false, undefined, (e) => { _rootEnv = e })
+    return _rootEnv && _rootEnv.v.has(_exportName) ? _rootEnv.v.get(_exportName).x : undefined
+  }
   run(main, null, globalThis, [], null, true)
 }
