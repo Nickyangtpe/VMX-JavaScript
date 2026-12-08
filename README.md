@@ -26,10 +26,10 @@ MIT License。本專案為獨立實作，未包含任何閉源產品或其他專
 npm install vmx-javascript
 ```
 
-若使用本地 tarball（例如部署至無法存取上層目錄的雲端建置環境）：
+若使用本地 tarball 安裝：
 
 ```bash
-npm install ./packages/vmx-javascript-0.1.0.tgz
+npm install ./path/to/vmx-javascript-0.1.0.tgz
 ```
 
 ---
@@ -49,9 +49,9 @@ const app = express()
 app.use(vmxMiddleware({
   preset: 'hardened',
   // 只針對指定頁面與腳本啟用保護（支援字串、glob 與 RegExp）
-  include: ['/obfuscate', '/assets/home.js', '/assets/tools.js'],
+  include: ['/app', '/dashboard/*', '/assets/app.js'],
   // 排除不需要保護的頁面、API 或已壓縮資源（預設已排除 /api/* 與 *.min.js）
-  exclude: ['/', '/guide', '/api/*', '*.min.js'],
+  exclude: ['/', '/about', '/api/*', '*.min.js'],
   exportInlineHandlers: true,
   updateCsp: true
 }))
