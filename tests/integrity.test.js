@@ -47,10 +47,9 @@ test('tampered constants, regex, opcode map, or capsule code are rejected by int
   new vm.Script(tamperedRegex).runInContext(ctxRegex)
   assert.equal(ctxRegex.result, 'initial', 'tampered regex constant should abort execution')
 
-  // 5. Integrity-Bound Key Derivation: even if check branch is patched out,
-  // tampering with capsule bytecode corrupts DK and prevents correct execution
+  // 5. Integrity-Bound Key Derivation (Silent Avalanche):
+  // tampering with capsule bytecode corrupts DK_code/DK_exec and prevents correct execution
   const patchedBypass = out.code
-    .replace(/if\([A-Za-z_$][\w$]*>>>0!==[A-Za-z_$][\w$]*\)return/, 'if(!1)return')
     .replace(/"p":\[\{"c":"([A-Za-z0-9+/=]+)"/, (_, s) => {
       const flipped = (s[0] === 'A' ? 'B' : 'A') + s.slice(1)
       return `"p":[{"c":"${flipped}"`
@@ -62,13 +61,11 @@ test('tampered constants, regex, opcode map, or capsule code are rejected by int
   } catch {
     // Corrupted DK causes runtime failure as expected
   }
-  assert.notEqual(ctxBypass.result?.[0], 'hello', 'bypassed check with tampered code must not decrypt secrets')
+  assert.notEqual(ctxBypass.result?.[0], 'hello', 'tampered code must not decrypt secrets')
 
   // 6. Self-Checksumming Runtime: modifying the runtime body (even without touching payload)
-  // corrupts DK and prevents decryption even if check branch is bypassed
-  const patchedRuntime = out.code
-    .replace(/if\([A-Za-z_$][\w$]*>>>0!==[A-Za-z_$][\w$]*\)return/, 'if(!1)return')
-    .replace('=[],', '=[1],')
+  // corrupts DK_env/DK_exec and prevents decryption
+  const patchedRuntime = out.code.replace('=[],', '=[1],')
   assert.notEqual(patchedRuntime, out.code)
   const ctxRt = vm.createContext({ result: 'initial' })
   try {

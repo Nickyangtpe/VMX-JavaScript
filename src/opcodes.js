@@ -68,7 +68,11 @@ export const OP = {
   SUP_SLOT_CONST: 66,
   SUP_SLOT_0: 67,
   SUP_SLOT_1: 68,
-  SUP_CONST_RET: 69
+  SUP_CONST_RET: 69,
+  SUP_SLOT_SLOT: 70,
+  SUP_SLOT_BIN: 71,
+  SUP_CONST_BIN: 72,
+  SUP_STORE_POP: 73
 }
 
 // Operand count per opcode. Used by the block splitter to walk the stream.
@@ -123,7 +127,11 @@ export const OP_ARITY = {
   [OP.SUP_SLOT_CONST]: 2,
   [OP.SUP_SLOT_0]: 1,
   [OP.SUP_SLOT_1]: 1,
-  [OP.SUP_CONST_RET]: 1
+  [OP.SUP_CONST_RET]: 1,
+  [OP.SUP_SLOT_SLOT]: 2,
+  [OP.SUP_SLOT_BIN]: 2,
+  [OP.SUP_CONST_BIN]: 2,
+  [OP.SUP_STORE_POP]: 1
 }
 
 export const BIN_OPS = [

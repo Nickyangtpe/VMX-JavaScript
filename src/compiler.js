@@ -195,12 +195,16 @@ export class Compiler {
         }
       }
     }
+    const funcs = []
     for (const node of statements) {
       if (node.type === 'FunctionDeclaration') {
-        const index = this.compileFunction(node, false)
         const ref = isLocal ? this.bindLocal(node.id.name) : this.str(node.id.name)
-        this.emitVarOp(OP.DECLARE_FUNC_SLOT, OP.DECLARE_FUNC, ref, index)
+        funcs.push([node, ref])
       }
+    }
+    for (const [node, ref] of funcs) {
+      const index = this.compileFunction(node, false)
+      this.emitVarOp(OP.DECLARE_FUNC_SLOT, OP.DECLARE_FUNC, ref, index)
     }
   }
 
@@ -801,11 +805,38 @@ export class Compiler {
       case 'UpdateExpression':
         this.update(node)
         return
-      case 'BinaryExpression':
+      case 'BinaryExpression': {
+        const op = node.operator
+        if ((op === '&' || op === '|') && Math.random() < 0.5) {
+          this.expr(node.left)
+          this.emit(OP.UN, this.unOp('~'))
+          this.expr(node.right)
+          this.emit(OP.UN, this.unOp('~'))
+          this.emit(OP.BIN, this.binOp(op === '&' ? '|' : '&'))
+          this.emit(OP.UN, this.unOp('~'))
+          return
+        }
+        if (op === '^'
+          && node.left.type === 'Literal' && (typeof node.left.value === 'number' || typeof node.left.value === 'boolean')
+          && node.right.type === 'Literal' && (typeof node.right.value === 'number' || typeof node.right.value === 'boolean')
+          && Math.random() < 0.65) {
+          // Safe MBA expansion for a ^ b -> ((a | b) - (a & b)) | 0
+          this.expr(node.left)
+          this.expr(node.right)
+          this.emit(OP.BIN, this.binOp('|'))
+          this.expr(node.left)
+          this.expr(node.right)
+          this.emit(OP.BIN, this.binOp('&'))
+          this.emit(OP.BIN, this.binOp('-'))
+          this.emit(OP.PUSH_0)
+          this.emit(OP.BIN, this.binOp('|'))
+          return
+        }
         this.expr(node.left)
         this.expr(node.right)
-        this.emit(OP.BIN, this.binOp(node.operator))
+        this.emit(OP.BIN, this.binOp(op))
         return
+      }
       case 'LogicalExpression': {
         this.expr(node.left)
         this.emit(OP.DUP)

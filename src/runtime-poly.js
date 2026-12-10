@@ -1,5 +1,6 @@
 // Build-time polymorphic runtime transformer.
 // Works identically on unminified ES source (Node) and minified esbuild bundles (Browser).
+import { parse as acornParse } from 'acorn'
 
 const FNV_PRIMES = [0x01000193, 0x010001b9, 0x010001cb, 0x010001ef, 0x01000203, 0x0100021b]
 
@@ -206,5 +207,84 @@ export function buildPolymorphicRuntime(runtimeFn, poly, rng = Math.random) {
     switchRe.lastIndex = pos
   }
   out += src.slice(pos)
-  return out
+  return concealRuntimeStrings(out, rng)
+}
+
+function collectStringLiterals(node, parent, out) {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) collectStringLiterals(node[i], parent, out)
+    return
+  }
+  if (node.type === 'Literal' && typeof node.value === 'string' && node.value !== 'use strict') {
+    const isPropKey = parent && (parent.type === 'Property' || parent.type === 'MethodDefinition') && parent.key === node && !parent.computed
+    if (!isPropKey && node.value.length > 0) {
+      out.push(node)
+    }
+    return
+  }
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'start' || key === 'end') continue
+    collectStringLiterals(node[key], node, out)
+  }
+}
+
+function concealRuntimeStrings(src, rng) {
+  let ast
+  try {
+    ast = acornParse(`(${src})`, { ecmaVersion: 2022 })
+  } catch {
+    return src
+  }
+  const fnNode = ast.body?.[0]?.expression
+  if (!fnNode || !fnNode.body || fnNode.body.type !== 'BlockStatement') return src
+
+  const literals = []
+  collectStringLiterals(fnNode.body, fnNode, literals)
+  if (!literals.length) return src
+
+  // Offset by -1 because we parsed `(${src})`
+  const uniqueStrings = []
+  const strToIdx = new Map()
+  for (const lit of literals) {
+    if (!strToIdx.has(lit.value)) {
+      strToIdx.set(lit.value, uniqueStrings.length)
+      uniqueStrings.push(lit.value)
+    }
+  }
+
+  const sKey = (Math.floor(rng() * 0xfe) + 1) & 0xff
+  const sStep = ((Math.floor(rng() * 0x3f) * 2) + 1) & 0xff
+  const encodedPool = uniqueStrings.map((str, idx) => {
+    const arr = []
+    for (let i = 0; i < str.length; i++) {
+      arr.push(str.charCodeAt(i) ^ ((sKey + i * sStep + idx * 17) & 0xff))
+    }
+    return arr
+  })
+
+  const uid = Math.floor(rng() * 0x8fff + 0x1000).toString(36)
+  const poolVar = `_sp_${uid}`
+  const cacheVar = `_sc_${uid}`
+  const fnVar = `_sd_${uid}`
+  const fccVar = `_fc_${uid}`
+
+  const decoderStmt = `const ${fccVar}=String.fromCharCode,${poolVar}=${JSON.stringify(encodedPool)},${cacheVar}=[];function ${fnVar}(i){if(${cacheVar}[i]!==undefined)return ${cacheVar}[i];const a=${poolVar}[i];let r="";for(let j=0;j<a.length;j++)r+=${fccVar}(a[j]^((${sKey}+j*${sStep}+i*17)&255));return ${cacheVar}[i]=r}`
+
+  // Replace literals in reverse source order (accounting for +1 offset from leading `(`)
+  const sorted = literals.slice().sort((a, b) => b.start - a.start)
+  let result = src
+  for (const lit of sorted) {
+    const start = lit.start - 1
+    const end = lit.end - 1
+    const idx = strToIdx.get(lit.value)
+    result = result.slice(0, start) + `${fnVar}(${idx})` + result.slice(end)
+  }
+
+  // Inject decoder right after `'use strict'` (or at start of function body)
+  const bodyStart = fnNode.body.start - 1 + 1 // right after `{`
+  const strictMatch = result.slice(bodyStart).match(/^\s*(['"])use strict\1\s*;?/)
+  const insertAt = strictMatch ? bodyStart + strictMatch[0].length : bodyStart
+  result = result.slice(0, insertAt) + decoderStmt + ';' + result.slice(insertAt)
+  return result
 }

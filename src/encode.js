@@ -117,8 +117,6 @@ export function computeCodeIntegrity(protos, envKey, encMap, operandMask, poly =
   if (encMap) mixStr(encMap)
   for (const proto of protos) {
     mixStr(proto.code)
-    for (let i = 0; i < proto.blocks.length; i++) mix(proto.blocks[i])
-    for (let i = 0; i < proto.states.length; i++) mix(proto.states[i])
     for (let i = 0; i < proto.params.length; i++) mix(proto.params[i])
     mix(proto.strict ? 1 : 0)
     mix(proto.arrow ? 1 : 0)
@@ -174,15 +172,11 @@ export function finishIntegrity(codeHash, pool, poly = null) {
 export function encodeProgram(protos, consts, key, opMap, operandMask = 0, runtimeGuard = false, envKey = key, poly = null, domEntries = null, cleanIframe = false) {
   const blkKeySalt = poly ? poly.blkKeySalt : 0x9e3779b1
   const stSalt = poly ? poly.stSalt : 0x85ebca6b
-  const encodedProtos = protos.map((proto, fIdx) => {
-    const fMix = (Math.imul(fIdx + 1, stSalt) ^ Math.imul(proto.code.length + 1, blkKeySalt)) >>> 0
-    return {
-      ...proto,
-      code: base64(proto.code),
-      blocks: proto.blocks.map((start, i) => (start ^ ((envKey ^ Math.imul(i + 1, blkKeySalt) ^ fMix) >>> 0)) >>> 0),
-      states: proto.states.map((st, i) => (st ^ ((envKey ^ Math.imul(i + 1, stSalt) ^ fMix) >>> 0)) >>> 0)
-    }
-  })
+  const encodedProtos = protos.map(proto => ({
+    ...proto,
+    rawLen: proto.code.length,
+    code: base64(proto.code)
+  }))
   const encMap = encodeOpMap(opMap, envKey, poly)
   const codeHash = computeCodeIntegrity(encodedProtos, envKey, encMap, operandMask, poly)
   const derivedKey = (envKey ^ codeHash) >>> 0
@@ -195,24 +189,28 @@ export function encodeProgram(protos, consts, key, opMap, operandMask = 0, runti
     if (entry.t === 'n') return encodeNumber(entry.v, derivedKey, index, poly)
     return ['r', encodeString(entry.s, derivedKey, index, poly), encodeString(entry.f, derivedKey, index, poly)]
   })
-  const integrity = finishIntegrity(codeHash, pool, poly)
-  const payload = {
-    k: key >>> 0,
-    h: integrity,
-    g: runtimeGuard ? 1 : 0,
-    m: encMap,
-    x: operandMask >>> 0,
-    c: pool,
-    p: encodedProtos.map(proto => ({
+  const fullHash = finishIntegrity(codeHash, pool, poly)
+  const execKey = (derivedKey ^ fullHash) >>> 0
+  const finalProtos = encodedProtos.map((proto, fIdx) => {
+    const fMix = (Math.imul(fIdx + 1, stSalt) ^ Math.imul(proto.rawLen + 1, blkKeySalt)) >>> 0
+    return {
       c: proto.code,
-      b: proto.blocks,
-      t: proto.states,
+      b: proto.blocks.map((start, i) => (start ^ ((execKey ^ Math.imul(i + 1, blkKeySalt) ^ fMix) >>> 0)) >>> 0),
+      t: proto.states.map((st, i) => (st ^ ((execKey ^ Math.imul(i + 1, stSalt) ^ fMix) >>> 0)) >>> 0),
       p: proto.params,
       s: proto.strict ? 1 : 0,
       a: proto.arrow ? 1 : 0,
       m: proto.self,
       n: proto.name
-    }))
+    }
+  })
+  const payload = {
+    k: key >>> 0,
+    g: runtimeGuard ? 1 : 0,
+    m: encMap,
+    x: operandMask >>> 0,
+    c: pool,
+    p: finalProtos
   }
   if (domEntries) payload.d = domEntries
   if (cleanIframe) payload.f = 1

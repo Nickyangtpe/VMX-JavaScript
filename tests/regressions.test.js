@@ -17,7 +17,9 @@ const cases = [
   `function f(){ try {} finally { var n=3 } return n } result=f()`,
   `var out=[]; function f(){try {throw 1} catch(e){return e} finally {out.push('f')}} result=[f(),out]`,
   `var out=[]; function f(){try {return 1} finally {throw 'overridden'}} try{f()}catch(e){result=e}`,
-  `result=[NaN, Infinity, -Infinity, -0, undefined]`
+  `result=[NaN, Infinity, -Infinity, -0, undefined]`,
+  `function outer(){ function inner(n){ if(n>0){ const mount=()=>inner(n-1); return mount()+n } return 0 } return inner(3) } result=outer()`,
+  `function outer(){ function even(n){ return n===0?true:odd(n-1) } function odd(n){ return n===0?false:even(n-1) } return [even(4),odd(4),even(3),odd(3)] } result=outer()`
 ]
 
 for (const source of cases) test(source, () => same(source))

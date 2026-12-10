@@ -60,7 +60,7 @@ export function obfuscate(source, options = {}) {
   const { entries: domEntries, domSig } = encodeDomains(cfg.bindDomains, poly)
   const seedSig = computeSeedSig(cfg.seed, poly)
   const envKey = computeEnvKey(key, operandMask, rtCompact, 0xff, domSig, poly, seedSig)
-  const superOpsMask = cfg.superInstructions !== false ? ((Math.floor(Math.random() * 14) + 1) | 1) : 0
+  const superOpsMask = cfg.superInstructions !== false ? ((Math.floor(Math.random() * 254) + 1) | 1) : 0
 
   for (const proto of protos) {
     const caps = buildCapsules(proto.code, cfg.controlFlow !== false, cfg.controlFlow !== false, superOpsMask, poly.binMap, poly.unMap)

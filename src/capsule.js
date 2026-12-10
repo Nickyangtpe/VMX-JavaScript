@@ -33,6 +33,26 @@ function fuseSuperOps(actions, mask) {
         i = nextIdx + 1
         continue
       }
+      if ((mask & 16) && op === OP.LOAD_SLOT && nextOp === OP.LOAD_SLOT) {
+        out.push(OP.SUP_SLOT_SLOT, actions[i + 1], actions[nextIdx + 1])
+        i = nextIdx + 2
+        continue
+      }
+      if ((mask & 32) && op === OP.LOAD_SLOT && nextOp === OP.BIN) {
+        out.push(OP.SUP_SLOT_BIN, actions[i + 1], actions[nextIdx + 1])
+        i = nextIdx + 2
+        continue
+      }
+      if ((mask & 64) && op === OP.PUSH_CONST && nextOp === OP.BIN) {
+        out.push(OP.SUP_CONST_BIN, actions[i + 1], actions[nextIdx + 1])
+        i = nextIdx + 2
+        continue
+      }
+      if ((mask & 128) && op === OP.STORE_SLOT && nextOp === OP.POP) {
+        out.push(OP.SUP_STORE_POP, actions[i + 1])
+        i = nextIdx + 1
+        continue
+      }
     }
     out.push(op)
     for (let k = 1; k <= arity; k++) out.push(actions[i + k])
@@ -109,40 +129,55 @@ export function buildCapsules(code, shuffle = true, deadCapsules = true, superOp
 
   // Inject dead / opaque capsules (AXR Section 10.1 & 6.1)
   if (deadCapsules && capsules.length > 2) {
+    const bAdd = binMap ? binMap[0] : 0
+    const bMul = binMap ? binMap[2] : 2
+    const bEq = binMap ? binMap[8] : 8
+    const bNeq = binMap ? binMap[9] : 9
+    const bGte = binMap ? binMap[13] : 13
+    const bAnd = binMap ? binMap[14] : 14
+    const bOr = binMap ? binMap[15] : 15
+    const bXor = binMap ? binMap[16] : 16
+    const uNeg = unMap ? unMap[0] : 0
+    const uPlus = unMap ? unMap[1] : 1
+    const uNot = unMap ? unMap[2] : 2
+    const uBitNot = unMap ? unMap[3] : 3
+    const uTypeof = unMap ? unMap[4] : 4
+
     const origCount = capsules.length
-    const junkCount = Math.min(4, Math.max(1, Math.floor(origCount / 3)))
+    const junkCount = Math.min(5, Math.max(2, Math.floor(origCount / 3)))
     for (let j = 0; j < junkCount; j++) {
       const target = Math.floor(Math.random() * origCount)
       const alt = Math.floor(Math.random() * origCount)
-      const variant = j % 3
+      const variant = j % 4
       if (variant === 0) {
-        capsules.push([OP.PUSH_1, OP.PUSH_0, OP.BIN, 0, OP.JUMP_IF_FALSE, alt, OP.JUMP, target])
+        capsules.push([OP.PUSH_1, OP.PUSH_0, OP.BIN, bAdd, OP.JUMP_IF_FALSE, alt, OP.JUMP, target])
       } else if (variant === 1) {
-        capsules.push([OP.PUSH_0, OP.PUSH_1, OP.BIN, 14, OP.POP, OP.JUMP, target])
+        capsules.push([OP.PUSH_0, OP.PUSH_1, OP.BIN, bAnd, OP.POP, OP.MAKE_ARRAY, 0, OP.POP, OP.JUMP, target])
+      } else if (variant === 2) {
+        capsules.push([OP.PUSH_1, OP.DUP, OP.BIN, bXor, OP.JUMP_IF_TRUE, alt, OP.JUMP, target])
       } else {
-        capsules.push([OP.PUSH_1, OP.PUSH_1, OP.BIN, 16, OP.JUMP_IF_TRUE, alt, OP.JUMP, target])
+        capsules.push([OP.MAKE_OBJECT, 0, OP.UN, uTypeof, OP.POP, OP.PUSH_1, OP.UN, uBitNot, OP.JUMP_IF_FALSE, target, OP.JUMP, alt])
       }
     }
 
-    // Data-dependent opaque predicate continuation splits (cannot be constant-folded statically)
-    // All rely on runtime `this` (`OP.PUSH_THIS`) + `typeof` / length / identity invariants.
-    const uTypeof = unMap ? unMap[4] : 4
-    const uNot = unMap ? unMap[2] : 2
-    const bEq = binMap ? binMap[8] : 8
-    const bNeq = binMap ? binMap[9] : 9
+    // Diverse state/arithmetic/bitwise MBA opaque predicates (resistant to single-template peephole removal)
     const predicates = [
-      // typeof this !== undefined -> always true (JUMP_IF_TRUE)
+      // ((this | 0) + ~(this | 0)) === ~0 -> always true
+      { seq: [OP.PUSH_THIS, OP.PUSH_0, OP.BIN, bOr, OP.DUP, OP.UN, uBitNot, OP.BIN, bAdd, OP.PUSH_0, OP.UN, uBitNot, OP.BIN, bEq], jumpOnTrue: true },
+      // (((this | 0) ^ 1) ^ 1) === (this | 0) -> always true
+      { seq: [OP.PUSH_THIS, OP.PUSH_0, OP.BIN, bOr, OP.DUP, OP.PUSH_1, OP.BIN, bXor, OP.PUSH_1, OP.BIN, bXor, OP.BIN, bEq], jumpOnTrue: true },
+      // (((this & 1) * ((this & 1) + 1)) & 1) === 0 -> always true (even product)
+      { seq: [OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.DUP, OP.PUSH_1, OP.BIN, bAdd, OP.BIN, bMul, OP.PUSH_1, OP.BIN, bAnd, OP.PUSH_0, OP.BIN, bEq], jumpOnTrue: true },
+      // ((this & 1) | 1) >= (this & 1) -> always true
+      { seq: [OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.PUSH_1, OP.BIN, bOr, OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.BIN, bGte], jumpOnTrue: true },
+      // (((this & 1) * ((this & 1) + 1)) & 1) !== 0 -> always false
+      { seq: [OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.DUP, OP.PUSH_1, OP.BIN, bAdd, OP.BIN, bMul, OP.PUSH_1, OP.BIN, bAnd, OP.PUSH_0, OP.BIN, bNeq], jumpOnTrue: false },
+      // ((this | 0) + ~(this | 0)) === 0 -> always false (since x + ~x === -1)
+      { seq: [OP.PUSH_THIS, OP.PUSH_0, OP.BIN, bOr, OP.DUP, OP.UN, uBitNot, OP.BIN, bAdd, OP.PUSH_0, OP.BIN, bEq], jumpOnTrue: false },
+      // typeof this !== undefined -> always true
       { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bNeq], jumpOnTrue: true },
-      // typeof this -> always non-empty string -> truthy (JUMP_IF_TRUE)
-      { seq: [OP.PUSH_THIS, OP.UN, uTypeof], jumpOnTrue: true },
-      // !(typeof this) -> always false (JUMP_IF_FALSE)
-      { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.UN, uNot], jumpOnTrue: false },
-      // (typeof this === undefined) -> always false (JUMP_IF_FALSE)
-      { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bEq], jumpOnTrue: false },
-      // Safe invariant: typeof (typeof this) === 'string' -> always true
-      { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.UN, uTypeof, OP.UN, uTypeof], jumpOnTrue: true },
-      // typeof this !== null -> always true
-      { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_NULL, OP.BIN, bNeq], jumpOnTrue: true }
+      // !(typeof this) -> always false
+      { seq: [OP.PUSH_THIS, OP.UN, uTypeof, OP.UN, uNot], jumpOnTrue: false }
     ]
     let splitBudget = Math.min(8, Math.max(2, Math.floor(origCount / 3)))
     for (let b = 0; b < origCount && splitBudget > 0; b++) {
@@ -166,9 +201,17 @@ export function buildCapsules(code, shuffle = true, deadCapsules = true, superOp
       }
     }
 
-    // Data-Coupled Opaque Predicates: inject runtime `this`/`typeof` invariants directly into
-    // real numeric data flow (replacing up to 3 PUSH_0 / PUSH_1 instructions per function)
-    const uPlus = unMap ? unMap[1] : 1
+    // Data-Coupled Opaque Constants: synthesize 0 and 1 via diverse MBA / bitwise invariants
+    const zeroSeqs = [
+      [OP.PUSH_THIS, OP.PUSH_0, OP.BIN, bOr, OP.DUP, OP.UN, uBitNot, OP.BIN, bAdd, OP.UN, uBitNot],
+      [OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.DUP, OP.PUSH_1, OP.BIN, bAdd, OP.BIN, bMul, OP.PUSH_1, OP.BIN, bAnd],
+      [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bEq, OP.UN, uPlus]
+    ]
+    const oneSeqs = [
+      [OP.PUSH_THIS, OP.PUSH_0, OP.BIN, bOr, OP.DUP, OP.UN, uBitNot, OP.BIN, bAdd, OP.UN, uNeg],
+      [OP.PUSH_THIS, OP.PUSH_1, OP.BIN, bAnd, OP.DUP, OP.PUSH_1, OP.BIN, bXor, OP.BIN, bXor],
+      [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bNeq, OP.UN, uPlus]
+    ]
     let dataBudget = 3
     for (let b = 0; b < origCount && dataBudget > 0; b++) {
       const cap = capsules[b]
@@ -177,14 +220,14 @@ export function buildCapsules(code, shuffle = true, deadCapsules = true, superOp
         const op = cap[cursor]
         const arity = OP_ARITY[op] ?? 0
         if (op === OP.PUSH_0) {
-          const seq = [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bEq, OP.UN, uPlus]
+          const seq = zeroSeqs[Math.floor(Math.random() * zeroSeqs.length)]
           cap.splice(cursor, 1, ...seq)
           cursor += seq.length
           dataBudget--
           continue
         }
         if (op === OP.PUSH_1) {
-          const seq = [OP.PUSH_THIS, OP.UN, uTypeof, OP.PUSH_UNDEF, OP.BIN, bNeq, OP.UN, uPlus]
+          const seq = oneSeqs[Math.floor(Math.random() * oneSeqs.length)]
           cap.splice(cursor, 1, ...seq)
           cursor += seq.length
           dataBudget--

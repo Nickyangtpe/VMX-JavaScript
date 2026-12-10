@@ -110,12 +110,10 @@ test('pure locals use zero-leak slots while captured locals use salted ["i", ...
   assert.equal(ctxCap.result, 10)
 })
 
-test('tampering runtime switch causes avalanche failure even if check branch is bypassed', () => {
+test('tampering runtime switch causes avalanche failure without explicit oracle check', () => {
   const src = 'var msg = "secret"; result = msg'
   const out = obfuscate(src)
-  const tampered = out.code
-    .replace(/if\([A-Za-z_$][\w$]*>>>0!==[A-Za-z_$][\w$]*\)return/, 'if(!1)return')
-    .replace(/switch\([A-Za-z_$][\w$]*\?/, 'switch(!1?')
+  const tampered = out.code.replace(/switch\([A-Za-z_$][\w$]*\?/, 'switch(!1?')
   assert.notEqual(tampered, out.code)
   const ctx = vm.createContext({ result: 'initial' })
   try {
@@ -176,12 +174,16 @@ test('complete CFF flattens straight-line code and encrypts state table p[i].t',
   assert.equal(fnProto.t.length, fnProto.b.length, 'state table matches block count')
   assert.ok(fnProto.b.length >= 3, 'straight-line function is split into multiple CFF blocks')
 
-  // Tampering state table t must abort execution
-  const tampered = out.code.replace(/"t":\[(\d+),/, (_, first) => `"t":[${Number(first) ^ 1},`)
+  // Tampering state table t must corrupt execution via avalanche
+  const tampered = out.code.replace(/"t":\[(\d+),/, (_, first) => `"t":[${(Number(first) ^ 1) >>> 0},`)
   assert.notEqual(tampered, out.code)
   const ctxTamper = vm.createContext({ result: 'initial' })
-  new vm.Script(tampered).runInContext(ctxTamper)
-  assert.equal(ctxTamper.result, 'initial', 'tampered CFF state table must abort')
+  try {
+    new vm.Script(tampered).runInContext(ctxTamper)
+  } catch {
+    // Corrupted state table causes runtime failure as expected
+  }
+  assert.notEqual(ctxTamper.result, 26, 'tampered CFF state table must not produce valid result')
 
   // Normal execution succeeds
   const ctx = vm.createContext({ result: undefined })
@@ -420,6 +422,42 @@ test('Phase 3: accessor descriptor hook on Map.prototype.get is detected by nati
   `).runInContext(ctx)
   new vm.Script(out.code).runInContext(ctx)
   assert.equal(ctx.result, undefined, 'getter hook on Map.prototype.get must block execution')
+})
+
+test('hardening: runtime strings are concealed, oracle field h is removed, and bitwise MBA preserves side effects', () => {
+  const src = `
+    var log = [];
+    function bump(n) { log.push(n); return n; }
+    var a = bump(0x5a) & bump(0x3c);
+    var b = bump(0x5a) | bump(0x3c);
+    var c = 0x5a ^ 0x3c;
+    function loopSum(limit) {
+      var s = 0;
+      for (var i = 0; i < limit; i++) {
+        var t = i + 1;
+        s = s + t;
+      }
+      return s;
+    }
+    result = [a, b, c, log.join(','), loopSum(5)];
+  `
+  const out = obfuscate(src, { preset: 'hardened' })
+  const payload = JSON.parse(out.code.match(/\{"k":[\s\S]+\}(?=\);$)/)[0])
+  assert.equal('h' in payload, false, 'explicit hash oracle data.h must not exist')
+
+  const rtSrc = out.code.slice(0, out.code.lastIndexOf('({"k":'))
+  assert.ok(!rtSrc.includes('[native code]'), 'native code string must be concealed')
+  assert.ok(!rtSrc.includes('"getFloat64"') && !rtSrc.includes("'getFloat64'"), 'getFloat64 string literal must be concealed')
+  assert.ok(!rtSrc.includes('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'base64 alphabet must be concealed')
+  assert.ok(!rtSrc.includes('"arguments"') && !rtSrc.includes("'arguments'"), 'arguments string must be concealed')
+
+  const ctx = vm.createContext({ result: undefined })
+  new vm.Script(out.code).runInContext(ctx)
+  assert.equal(ctx.result[0], 0x5a & 0x3c)
+  assert.equal(ctx.result[1], 0x5a | 0x3c)
+  assert.equal(ctx.result[2], 0x5a ^ 0x3c)
+  assert.equal(ctx.result[3], '90,60,90,60')
+  assert.equal(ctx.result[4], 15)
 })
 
 test('Phase 4: external dynamic seed binding (Server Challenge Binding) via seed + seedGlobal', () => {

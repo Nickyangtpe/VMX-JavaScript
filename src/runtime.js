@@ -3,15 +3,14 @@ export function runtime(data, seed, _bridge, _exportName) {
   const _MISS = {}
   // Host Primitive Pinning: lock native primitives before any user code or prototype tampering
   let _host = globalThis
-  const _fc0 = _host.String.fromCharCode
   let _ifr = null
   if (data.f && typeof document === 'object' && document && document.createElement) {
     try {
       const parentNode = document.body || document.documentElement
       if (parentNode && parentNode.appendChild) {
-        _ifr = document.createElement(_fc0(105, 102, 114, 97, 109, 101))
+        _ifr = document.createElement('iframe')
         _ifr.style.display = 'none'
-        _ifr.src = _fc0(97, 98, 111, 117, 116, 58, 98, 108, 97, 110, 107)
+        _ifr.src = 'about:blank'
         parentNode.appendChild(_ifr)
         if (_ifr.contentWindow && _ifr.contentWindow.Map) _host = _ifr.contentWindow
       }
@@ -36,7 +35,6 @@ export function runtime(data, seed, _bridge, _exportName) {
   const C = data.c
   const P = data.p
   const K = data.k >>> 0
-  const H = data.h >>> 0
   const G = data.g ? 1 : 0
   const M = data.m
   const X = data.x >>> 0
@@ -58,7 +56,7 @@ export function runtime(data, seed, _bridge, _exportName) {
       const cand = candidates[cIdx]
       let th = 0x811c9dc5
       let hh = 0x811c9dc5
-      const tStr = cand + _fromCharCode(124, 118, 109, 120)
+      const tStr = cand + '|vmx'
       for (let j = 0; j < tStr.length; j++) {
         const c = tStr.charCodeAt(j)
         th = _imul(th ^ (c & 0xff), 0x01000193) >>> 0
@@ -103,11 +101,11 @@ export function runtime(data, seed, _bridge, _exportName) {
   const mixStr = function(s) {
     for (let j = 0; j < s.length; j++) mix(s.charCodeAt(j))
   }
-  const d1 = _getDesc(_Map.prototype, _fromCharCode(103, 101, 116))
-  const d2 = _getDesc(_host.Reflect, _fromCharCode(99, 111, 110, 115, 116, 114, 117, 99, 116))
-  const d3 = _getDesc(_DV.prototype, _fromCharCode(103, 101, 116, 70, 108, 111, 97, 116, 54, 52))
+  const d1 = _getDesc(_Map.prototype, 'get')
+  const d2 = _getDesc(_host.Reflect, 'construct')
+  const d3 = _getDesc(_DV.prototype, 'getFloat64')
   const descOk = d1 && !d1.get && !d1.set && d2 && !d2.get && !d2.set && d3 && !d3.get && !d3.set
-  const _nc = _fromCharCode(91, 110, 97, 116, 105, 118, 101, 32, 99, 111, 100, 101, 93)
+  const _nc = '[native code]'
   const nativeSig = (_idxOf.call(_fnToString.call(_fnToString), _nc) >= 0 ? 1 : 0)
     | (_idxOf.call(_fnToString.call(_Map.prototype.get), _nc) >= 0 ? 2 : 0)
     | (_idxOf.call(_fnToString.call(_Map.prototype.set), _nc) >= 0 ? 4 : 0)
@@ -123,40 +121,36 @@ export function runtime(data, seed, _bridge, _exportName) {
   mixStr(_fnToString.call(runtime).replace(/\s+/g, ''))
   const DK_env = x32(K, check)
 
-  // Stage 2: derive DK from DK_env + encrypted payload metadata & verify H
+  // Stage 2: derive DK from DK_env + encrypted payload metadata, then derive DK_exec from pool hash (no explicit oracle)
   check = x32(DK_env, 0x811c9dc5)
   mix(X)
   if (M) mixStr(M)
   for (let p = 0; p < P.length; p++) {
     const pr = P[p]
     mixStr(pr.c)
-    for (let i = 0; i < pr.b.length; i++) mix(pr.b[i])
-    for (let i = 0; i < pr.t.length; i++) mix(pr.t[i])
     for (let i = 0; i < pr.p.length; i++) mix(pr.p[i])
     mix(pr.s)
     mix(pr.a)
     mix(pr.m)
     mix(pr.n)
   }
-  let DK = x32(DK_env, check)
-  if (H) {
-    for (let i = 0; i < C.length; i++) {
-      const e = C[i]
-      if (e[0] === 's') {
-        mixStr(e[1])
-      } else if (e[0] === 'p') {
-        const parts = e[1]
-        for (let j = 0; j < parts.length; j++) mixStr(parts[j])
-      } else if (e[0] === 'n' || e[0] === 'i') {
-        mix(e[1])
-        if (e.length > 2) mix(e[2])
-      } else if (e[0] === 'r') {
-        mixStr(e[1])
-        mixStr(e[2])
-      }
+  const DK = x32(DK_env, check)
+  for (let i = 0; i < C.length; i++) {
+    const e = C[i]
+    if (e[0] === 's') {
+      mixStr(e[1])
+    } else if (e[0] === 'p') {
+      const parts = e[1]
+      for (let j = 0; j < parts.length; j++) mixStr(parts[j])
+    } else if (e[0] === 'n' || e[0] === 'i') {
+      mix(e[1])
+      if (e.length > 2) mix(e[2])
+    } else if (e[0] === 'r') {
+      mixStr(e[1])
+      mixStr(e[2])
     }
-    if ((check >>> 0) !== H) return undefined
   }
+  let DK_exec = x32(DK, check)
 
   const cache = new Array(C.length)
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -433,15 +427,15 @@ export function runtime(data, seed, _bridge, _exportName) {
     const fMix = (_imul((fIdx || 0) + 1, 0x85ebca6b) ^ _imul(code.length + 1, 0x9e3779b1)) >>> 0
     const stateMap = new _Map()
     for (let i = 0; i < states.length; i++) {
-      stateMap.set((states[i] ^ ((DK_env ^ _imul(i + 1, 0x85ebca6b) ^ fMix) >>> 0)) >>> 0, i)
+      stateMap.set((states[i] ^ ((DK_exec ^ _imul(i + 1, 0x85ebca6b) ^ fMix) >>> 0)) >>> 0, i)
     }
     let curBlock = 0
-    let curState = (states[0] ^ ((DK_env ^ 0x85ebca6b ^ fMix) >>> 0)) >>> 0
+    let curState = (states[0] ^ ((DK_exec ^ 0x85ebca6b ^ fMix) >>> 0)) >>> 0
     let bs = 0
     function blk(i) {
       curBlock = i
       bs = (curState ^ _imul(i + 1, 0x1f)) & 0xff
-      return (blocks[i] ^ ((DK_env ^ _imul(i + 1, 0x9e3779b1) ^ fMix) >>> 0)) >>> 0
+      return (blocks[i] ^ ((DK_exec ^ _imul(i + 1, 0x9e3779b1) ^ fMix) >>> 0)) >>> 0
     }
     let cffState = curState
     let pc = -1
@@ -460,6 +454,11 @@ export function runtime(data, seed, _bridge, _exportName) {
       return (next() << 8) | next()
     }
 
+    function jTgt() {
+      const m = (_imul(bs, 0x9e3779b1) ^ curState) & 0xffff
+      return u16() ^ m
+    }
+
     while (true) {
       if (pc < 0) {
         const idx = stateMap.get(cffState)
@@ -469,7 +468,7 @@ export function runtime(data, seed, _bridge, _exportName) {
       }
       if (G && ((++steps & 0x3ff) === 0)) {
         const nowTick = _now()
-        if ((nowTick - guardTick) > 5000) { DK ^= 1; bs ^= 1 }
+        if ((nowTick - guardTick) > 5000) { DK_exec ^= 1; bs ^= 1 }
         guardTick = nowTick
       }
       if (pc >= code.length) return undefined
@@ -588,19 +587,19 @@ export function runtime(data, seed, _bridge, _exportName) {
             break
           }
           case 30: stack.push(un(next(), stack.pop())); break
-          case 31: cffState = u16(); pc = -1; break
+          case 31: cffState = jTgt(); pc = -1; break
           case 32: {
-            const target = u16()
+            const target = jTgt()
             if (!stack.pop()) { cffState = target; pc = -1 }
             break
           }
           case 33: {
-            const target = u16()
+            const target = jTgt()
             if (stack.pop()) { cffState = target; pc = -1 }
             break
           }
           case 34: {
-            const target = u16()
+            const target = jTgt()
             const value = stack.pop()
             if (value !== null && value !== undefined) { cffState = target; pc = -1 }
             break
@@ -639,7 +638,7 @@ export function runtime(data, seed, _bridge, _exportName) {
           }
           case 38: return stack.pop()
           case 39: throw stack.pop()
-          case 40: handlers.push({ b: u16(), s: stack.length, v: env }); break
+          case 40: handlers.push({ b: jTgt(), s: stack.length, v: env }); break
           case 41: handlers.pop(); break
           case 42: stack.push(makeFn(next(), env)); break
           case 43: {
@@ -815,6 +814,37 @@ export function runtime(data, seed, _bridge, _exportName) {
           }
           case 69: {
             return dec(next())
+          }
+          case 70: {
+            const v1 = slots[next()]
+            if (v1 === _TDZ) throw new ReferenceError()
+            const v2 = slots[next()]
+            if (v2 === _TDZ) throw new ReferenceError()
+            stack.push(v1, v2)
+            break
+          }
+          case 71: {
+            const v = slots[next()]
+            if (v === _TDZ) throw new ReferenceError()
+            const operator = next()
+            const left = stack.pop()
+            stack.push(bin(operator, left, v))
+            break
+          }
+          case 72: {
+            const right = dec(next())
+            const operator = next()
+            const left = stack.pop()
+            stack.push(bin(operator, left, right))
+            break
+          }
+          case 73: {
+            const sIdx = next()
+            const val = stack.pop()
+            if (slots[sIdx] === _TDZ) throw new ReferenceError()
+            if (sFlags[sIdx] >= 2) throw new TypeError()
+            slots[sIdx] = val
+            break
           }
           case 45: break
           default: throw new Error()

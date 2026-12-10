@@ -5,7 +5,8 @@ const HIGH_FREQ_OPS = new Set([
   OP.GET_PROP, OP.BIN, OP.JUMP, OP.JUMP_IF_FALSE, OP.JUMP_IF_TRUE,
   OP.RETURN, OP.PUSH_0, OP.PUSH_1, OP.LOAD_CALL, OP.STORE_FAST,
   OP.LOAD_BIN_STORE, OP.LOAD_GET_PROP, OP.SET_PROP_FAST, OP.LOAD_CALL_METHOD,
-  OP.LOAD_SLOT, OP.STORE_SLOT
+  OP.LOAD_SLOT, OP.STORE_SLOT,
+  OP.SUP_SLOT_SLOT, OP.SUP_SLOT_BIN, OP.SUP_CONST_BIN, OP.SUP_STORE_POP
 ])
 
 // Generate a random permutation of an array
@@ -55,6 +56,7 @@ const TARGETED_OPS = new Set([
 export function remapBytecode(code, toObf, operandMask = 0, blocks = null, envKey = 0, states = null, poly = null, rng = Math.random) {
   const startToBlock = blocks ? new Map(blocks.map((start, id) => [start, id])) : null
   const blkSalt = poly ? poly.blkSalt : 0x4573
+  const blkKeySalt = poly ? poly.blkKeySalt : 0x9e3779b1
   const out = []
   let pc = blocks && blocks.length ? blocks[0] : 0
   // Preserve preamble bytes (before first capsule) if any exist
@@ -90,6 +92,16 @@ export function remapBytecode(code, toObf, operandMask = 0, blocks = null, envKe
     const opMask = operandMask ? ((operandMask + opPos + blkMix) & 0xff) : 0
     out.push(obfOp ^ opMask)
     bs = (Math.imul(bs, 33) + obfOp) & 0xff
+    let targetHi = 0
+    let targetLo = 0
+    const isTargeted = TARGETED_OPS.has(origOp)
+    if (isTargeted) {
+      const rawTarget = ((code[pc + 1] & 0xff) << 8) | (code[pc + 2] & 0xff)
+      const jMask = (Math.imul(bs, blkKeySalt) ^ st) & 0xffff
+      const maskedTarget = rawTarget ^ jMask
+      targetHi = (maskedTarget >>> 8) & 0xff
+      targetLo = maskedTarget & 0xff
+    }
     for (let k = 1; k <= arity; k++) {
       const pos = out.length
       const blkMixK = (blocks ? Math.imul(curBlock + 1, blkSalt) : 0)
@@ -97,7 +109,7 @@ export function remapBytecode(code, toObf, operandMask = 0, blocks = null, envKe
         + (st ? ((st ^ (st >>> 8)) & 0xff) : 0)
         + bs
       const mask = operandMask ? ((operandMask + pos + blkMixK) & 0xff) : 0
-      const plain = code[pc + k]
+      const plain = isTargeted ? (k === 1 ? targetHi : targetLo) : code[pc + k]
       out.push(plain ^ mask)
       bs = (Math.imul(bs, 33) + plain) & 0xff
     }
